@@ -17,6 +17,9 @@ htmlcov/
 .env
 .env.*
 
+# Local databases
+*.db
+
 # IDE
 .vscode/
 .idea/

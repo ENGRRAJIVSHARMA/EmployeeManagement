@@ -1,78 +1,81 @@
-from threading import Lock
+from typing import Annotated
 
+from fastapi import Depends
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
 from app.models.employee import Employee
 from app.schemas.employee import EmployeeCreate, EmployeeUpdate
 from app.services.exceptions import (
     DuplicateEmailError,
-    DuplicateEmployeeIdError,
     EmployeeNotFoundError,
 )
 
 
 class EmployeeService:
-    """Employee business rules backed by in-memory storage."""
+    """Employee business rules backed by the database."""
 
-    def __init__(self) -> None:
-        self._employees: dict[int, Employee] = {}
-        # Routes run in a thread pool, so each check-then-save must be atomic.
-        self._lock = Lock()
+    def __init__(self, session: Session) -> None:
+        self._session = session
 
     def create(self, data: EmployeeCreate) -> Employee:
-        with self._lock:
-            if data.employee_id in self._employees:
-                raise DuplicateEmployeeIdError(data.employee_id)
-            self._ensure_email_available(data.email, data.employee_id)
-            return self._save(data.employee_id, data)
+        self._ensure_email_available(data.email)
+        employee = Employee(**data.model_dump())
+        self._session.add(employee)
+        self._commit(data.email)
+        return employee
 
     def get(self, employee_id: int) -> Employee:
-        with self._lock:
-            return self._find(employee_id)
-
-    def list_all(self) -> list[Employee]:
-        with self._lock:
-            return list(self._employees.values())
-
-    def update(self, employee_id: int, data: EmployeeUpdate) -> Employee:
-        with self._lock:
-            self._find(employee_id)
-            self._ensure_email_available(data.email, employee_id)
-            return self._save(employee_id, data)
-
-    def delete(self, employee_id: int) -> None:
-        with self._lock:
-            self._find(employee_id)
-            del self._employees[employee_id]
-
-    # The helpers below expect the caller to hold the lock.
-
-    def _find(self, employee_id: int) -> Employee:
-        employee = self._employees.get(employee_id)
+        employee = self._session.get(Employee, employee_id)
         if employee is None:
             raise EmployeeNotFoundError(employee_id)
         return employee
 
-    def _ensure_email_available(self, email: str, owner_id: int) -> None:
-        """Raise if an employee other than owner_id uses the email."""
-        for employee in self._employees.values():
-            if employee.email == email and employee.employee_id != owner_id:
-                raise DuplicateEmailError(email)
-
-    def _save(
-        self, employee_id: int, data: EmployeeCreate | EmployeeUpdate
-    ) -> Employee:
-        employee = Employee(
-            employee_id=employee_id,
-            name=data.name,
-            email=data.email,
-            age=data.age,
+    def list_all(self) -> list[Employee]:
+        return list(
+            self._session.scalars(select(Employee).order_by(Employee.id))
         )
-        self._employees[employee_id] = employee
+
+    def update(self, employee_id: int, data: EmployeeUpdate) -> Employee:
+        employee = self.get(employee_id)
+        self._ensure_email_available(data.email, owner_id=employee_id)
+        for field, value in data.model_dump().items():
+            setattr(employee, field, value)
+        self._commit(data.email, owner_id=employee_id)
         return employee
 
+    def delete(self, employee_id: int) -> None:
+        self._session.delete(self.get(employee_id))
+        self._session.commit()
 
-_employee_service = EmployeeService()
+    def _is_email_taken(self, email: str, owner_id: int | None) -> bool:
+        """Check whether an employee other than owner_id uses the email."""
+        holder_id = self._session.scalar(
+            select(Employee.id).where(Employee.email == email)
+        )
+        return holder_id is not None and holder_id != owner_id
+
+    def _ensure_email_available(
+        self, email: str, owner_id: int | None = None
+    ) -> None:
+        if self._is_email_taken(email, owner_id):
+            raise DuplicateEmailError(email)
+
+    def _commit(self, email: str, owner_id: int | None = None) -> None:
+        """Commit, reporting an email taken since it was last checked."""
+        try:
+            self._session.commit()
+        except IntegrityError as error:
+            self._session.rollback()
+            if self._is_email_taken(email, owner_id):
+                raise DuplicateEmailError(email) from error
+            raise
 
 
-def get_employee_service() -> EmployeeService:
-    """Return the service instance shared by all requests."""
-    return _employee_service
+def get_employee_service(
+    session: Annotated[Session, Depends(get_db)],
+) -> EmployeeService:
+    """Return a service that uses the current request's session."""
+    return EmployeeService(session)

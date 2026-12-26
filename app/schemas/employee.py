@@ -1,27 +1,45 @@
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Any
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     EmailStr,
     Field,
     StringConstraints,
 )
 
-MAX_NAME_LENGTH = 100
-MIN_AGE = 18
-MAX_AGE = 100
+MAX_TEXT_LENGTH = 100
+SALARY_MAX_DIGITS = 12
+SALARY_DECIMAL_PLACES = 2
 
-EmployeeName = Annotated[
+
+def reject_non_numeric(value: Any) -> Any:
+    """Reject strings and booleans, which Decimal would otherwise convert."""
+    if isinstance(value, (str, bool)):
+        raise ValueError("Input should be a number")
+    return value
+
+
+RequiredText = Annotated[
     str,
     StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=MAX_NAME_LENGTH
+        strip_whitespace=True, min_length=1, max_length=MAX_TEXT_LENGTH
     ),
 ]
 # Lowercased so that email uniqueness ignores case.
 EmployeeEmail = Annotated[EmailStr, AfterValidator(str.lower)]
-EmployeeAge = Annotated[int, Field(strict=True, ge=MIN_AGE, le=MAX_AGE)]
+EmployeeSalary = Annotated[
+    Decimal,
+    Field(
+        gt=0,
+        max_digits=SALARY_MAX_DIGITS,
+        decimal_places=SALARY_DECIMAL_PLACES,
+    ),
+    BeforeValidator(reject_non_numeric, json_schema_input_type=float),
+]
 
 
 class EmployeeBase(BaseModel):
@@ -29,15 +47,14 @@ class EmployeeBase(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: EmployeeName
+    name: RequiredText
     email: EmployeeEmail
-    age: EmployeeAge
+    salary: EmployeeSalary
+    department: RequiredText
 
 
 class EmployeeCreate(EmployeeBase):
     """Request body for creating an employee."""
-
-    employee_id: Annotated[int, Field(strict=True, gt=0)]
 
 
 class EmployeeUpdate(EmployeeBase):
@@ -49,7 +66,8 @@ class EmployeeResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    employee_id: int
+    id: int
     name: str
     email: str
-    age: int
+    salary: float
+    department: str

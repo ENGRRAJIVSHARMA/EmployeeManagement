@@ -19,7 +19,7 @@ EmployeeId = Annotated[int, Path(gt=0)]
 Service = Annotated[EmployeeService, Depends(get_employee_service)]
 
 NOT_FOUND = {404: {"description": "Employee not found"}}
-CONFLICT = {409: {"description": "Employee ID or email already in use"}}
+CONFLICT = {409: {"description": "Email already in use"}}
 
 
 @router.post(

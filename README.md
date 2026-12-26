@@ -12,13 +12,17 @@ The application supports:
 - Employee data validation
 - Automated testing
 
-Employees are stored in memory, so all data is lost when the server restarts.
+Employees are stored in a SQLite database. By default this is `employees.db` in
+the folder you start the server from, and it is created on first start. Set the
+`DATABASE_URL` environment variable to use a different SQLite database.
 The API has no authentication, so do not expose it publicly.
 
 ## Technology Stack
 - Python 3
 - FastAPI
 - Pydantic
+- SQLAlchemy
+- SQLite
 - Pytest
 - Git
 - Claude Code
@@ -60,15 +64,15 @@ Example body for `POST /employees`:
 
 ```json
 {
-  "employee_id": 1,
   "name": "Asha",
   "email": "asha@example.com",
-  "age": 30
+  "salary": 50000.5,
+  "department": "Engineering"
 }
 ```
 
-`PUT` requires `name`, `email` and `age`. Leave `employee_id` out of the body,
-because it cannot be changed.
+`PUT` takes the same body. Leave `id` out of both, because the server generates
+it and it cannot be changed. Responses include it.
 
 ## Validation Rules
 
@@ -76,12 +80,12 @@ All fields are required.
 
 | Field | Rule |
 |---|---|
-| `employee_id` | Whole number greater than 0, unique |
 | `name` | 1 to 100 characters after surrounding spaces are removed |
 | `email` | Valid email address, unique regardless of case, stored in lowercase |
-| `age` | Whole number from 18 to 100 |
+| `salary` | Number greater than 0, up to 9999999999.99, with at most 2 decimal places |
+| `department` | 1 to 100 characters after surrounding spaces are removed |
 
-In request bodies, numbers sent as strings (such as `"30"`) and unknown fields
+In request bodies, numbers sent as strings (such as `"50000"`) and unknown fields
 are rejected.
 
 ## Error Responses
@@ -89,7 +93,7 @@ are rejected.
 | Status | Meaning |
 |---|---|
 | 404 | No employee has the given ID |
-| 409 | The employee ID or email is already in use |
+| 409 | The email is already in use |
 | 422 | The request data is invalid; the response names each invalid field |
 
 Example 404 response:
