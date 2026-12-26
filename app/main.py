@@ -30,7 +30,7 @@ def handle_employee_conflict(
     request: Request, error: EmployeeConflictError
 ) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)}
+        status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)}  
     )
 
 
